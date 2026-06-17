@@ -5,6 +5,8 @@ let activeFilter = 'all';
 let searchQuery = '';
 let currentTweetText = '';
 let activeUpdate = null;
+let currentPage = 1;
+const itemsPerPage = 15;
 
 // DOM Elements
 const refreshBtn = document.getElementById('refresh-btn');
@@ -16,6 +18,8 @@ const categoryFilters = document.getElementById('category-filters');
 const timeline = document.getElementById('notes-timeline');
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const exportCsvBtn = document.getElementById('export-csv-btn');
+const loadMoreContainer = document.getElementById('load-more-container');
+const loadMoreBtn = document.getElementById('load-more-btn');
 
 // Feed states
 const loadingState = document.getElementById('loading-state');
@@ -61,10 +65,17 @@ function setupEventListeners() {
     themeToggleBtn.addEventListener('click', toggleTheme);
     exportCsvBtn.addEventListener('click', exportToCSV);
     
+    // Load More pagination
+    loadMoreBtn.addEventListener('click', () => {
+        currentPage++;
+        applyFiltersAndSearch();
+    });
+    
     // Search input handlers
     searchInput.addEventListener('input', (e) => {
         searchQuery = e.target.value.toLowerCase().trim();
         clearSearchBtn.style.display = searchQuery ? 'flex' : 'none';
+        currentPage = 1;
         applyFiltersAndSearch();
     });
     
@@ -72,6 +83,7 @@ function setupEventListeners() {
         searchInput.value = '';
         searchQuery = '';
         clearSearchBtn.style.display = 'none';
+        currentPage = 1;
         applyFiltersAndSearch();
         searchInput.focus();
     });
@@ -102,6 +114,7 @@ function setupEventListeners() {
 
 // Fetch Release Notes
 async function fetchReleases(forceRefresh = false) {
+    currentPage = 1;
     showState('loading');
     refreshBtn.disabled = true;
     refreshIcon.style.animation = 'spin 1s linear infinite';
@@ -228,6 +241,7 @@ function buildFilterBadges() {
 // Select Filter
 function selectFilter(filterName) {
     activeFilter = filterName;
+    currentPage = 1;
     
     // Update active class
     const badges = categoryFilters.querySelectorAll('.badge');
@@ -257,11 +271,22 @@ function applyFiltersAndSearch() {
         return matchesFilter && matchesSearch;
     });
     
+    // Paginate sliced list
+    const paginatedReleases = filteredReleases.slice(0, currentPage * itemsPerPage);
+    
     if (filteredReleases.length === 0) {
         showState('empty');
+        loadMoreContainer.style.display = 'none';
     } else {
-        renderTimeline();
+        renderTimeline(paginatedReleases);
         showState('content');
+        
+        // Show/hide Load More button
+        if (paginatedReleases.length < filteredReleases.length) {
+            loadMoreContainer.style.display = 'flex';
+        } else {
+            loadMoreContainer.style.display = 'none';
+        }
     }
 }
 
@@ -278,11 +303,12 @@ function getTypeClass(type) {
 }
 
 // Render the Timeline Feed
-function renderTimeline() {
+function renderTimeline(itemsToRender) {
     timeline.innerHTML = '';
     
-    filteredReleases.forEach(item => {
+    itemsToRender.forEach(item => {
         const typeClass = getTypeClass(item.type);
+        const relativeTime = getRelativeTime(item.updated_raw);
         
         const card = document.createElement('article');
         card.className = `note-card glass`;
@@ -299,7 +325,7 @@ function renderTimeline() {
                             <line x1="8" y1="2" x2="8" y2="6"></line>
                             <line x1="3" y1="10" x2="21" y2="10"></line>
                         </svg>
-                        ${item.date}
+                        ${item.date} ${relativeTime ? `<span class="relative-date">• ${relativeTime}</span>` : ''}
                     </span>
                     <span class="type-badge ${typeClass}">${item.type}</span>
                 </div>
@@ -332,17 +358,18 @@ function renderTimeline() {
         
         // Add Event Listeners to actions
         card.querySelector('.tweet-btn').addEventListener('click', () => showTweetModal(item));
-        card.querySelector('.copy-text-btn').addEventListener('click', () => copyTextToClipboard(item.text));
-        card.querySelector('.copy-btn').addEventListener('click', () => copyToClipboard(item.link));
+        card.querySelector('.copy-text-btn').addEventListener('click', (e) => copyTextToClipboard(item.text, e.currentTarget));
+        card.querySelector('.copy-btn').addEventListener('click', (e) => copyToClipboard(item.link, e.currentTarget));
         
         timeline.appendChild(card);
     });
 }
 
-// Copy to Clipboard
-function copyToClipboard(text) {
+/// Copy to Clipboard (Link)
+function copyToClipboard(text, btn) {
     navigator.clipboard.writeText(text).then(() => {
         showToast('Link copied to clipboard!');
+        triggerCopyFeedback(btn);
     }).catch(err => {
         console.error('Failed to copy text: ', err);
         showToast('Failed to copy link.');
@@ -421,13 +448,55 @@ function updateTweetLength(text) {
 }
 
 // Copy Text content to clipboard
-function copyTextToClipboard(text) {
+function copyTextToClipboard(text, btn) {
     navigator.clipboard.writeText(text).then(() => {
         showToast('Update text copied to clipboard!');
+        triggerCopyFeedback(btn);
     }).catch(err => {
         console.error('Failed to copy text: ', err);
         showToast('Failed to copy text.');
     });
+}
+
+// Button copy success icon feedback
+function triggerCopyFeedback(btn) {
+    if (!btn) return;
+    const originalHTML = btn.innerHTML;
+    btn.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--color-feature)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width: 15px; height: 15px;">
+            <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+    `;
+    btn.classList.add('copy-success');
+    
+    setTimeout(() => {
+        btn.innerHTML = originalHTML;
+        btn.classList.remove('copy-success');
+    }, 1500);
+}
+
+// Calculate relative time string
+function getRelativeTime(isoString) {
+    if (!isoString) return '';
+    const date = new Date(isoString);
+    const now = new Date();
+    
+    // Strip hours/minutes to get calendar-day relative calculations
+    const dDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const dNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    
+    const diffTime = dNow - dDate;
+    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Yesterday';
+    if (diffDays < 7) return `${diffDays} days ago`;
+    if (diffDays < 30) {
+        const weeks = Math.floor(diffDays / 7);
+        return weeks === 1 ? '1 week ago' : `${weeks} weeks ago`;
+    }
+    const months = Math.floor(diffDays / 30);
+    return months === 1 ? '1 month ago' : `${months} months ago`;
 }
 
 // Theme management functions
@@ -442,12 +511,14 @@ function initTheme() {
     }
 }
 
+// Toggle light/dark classes
 function toggleTheme() {
     const isLight = document.body.classList.toggle('light-theme');
     localStorage.setItem('theme', isLight ? 'light' : 'dark');
     updateThemeIcons(isLight);
 }
 
+// UI icon updater
 function updateThemeIcons(isLight) {
     const sunIcon = themeToggleBtn.querySelector('.sun-icon');
     const moonIcon = themeToggleBtn.querySelector('.moon-icon');
@@ -460,34 +531,48 @@ function updateThemeIcons(isLight) {
     }
 }
 
-// Export filtered releases to CSV
+// Export filtered releases to CSV with spinner feedback
 function exportToCSV() {
     if (filteredReleases.length === 0) {
         showToast('No releases to export.');
         return;
     }
     
-    let csvContent = 'Date,Category,Link,Description\n';
+    const originalHTML = exportCsvBtn.innerHTML;
+    exportCsvBtn.disabled = true;
+    exportCsvBtn.innerHTML = `
+        <div class="spinner-sm"></div>
+        <span>Exporting...</span>
+    `;
     
-    filteredReleases.forEach(item => {
-        const date = escapeCSV(item.date);
-        const category = escapeCSV(item.type);
-        const link = escapeCSV(item.link);
-        const text = escapeCSV(item.text);
+    // Mini delay to visually show exporting state
+    setTimeout(() => {
+        let csvContent = 'Date,Category,Link,Description\n';
         
-        csvContent += `"${date}","${category}","${link}","${text}"\n`;
-    });
-    
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `bigquery_releases_${activeFilter}_${new Date().toISOString().slice(0, 10)}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast('Exported to CSV successfully!');
+        filteredReleases.forEach(item => {
+            const date = escapeCSV(item.date);
+            const category = escapeCSV(item.type);
+            const link = escapeCSV(item.link);
+            const text = escapeCSV(item.text);
+            
+            csvContent += `"${date}","${category}","${link}","${text}"\n`;
+        });
+        
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.setAttribute('href', url);
+        link.setAttribute('download', `bigquery_releases_${activeFilter}_${new Date().toISOString().slice(0, 10)}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        
+        // Restore state
+        exportCsvBtn.disabled = false;
+        exportCsvBtn.innerHTML = originalHTML;
+        showToast('Exported to CSV successfully!');
+    }, 600);
 }
 
 function escapeCSV(str) {
