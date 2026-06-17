@@ -14,6 +14,8 @@ const searchInput = document.getElementById('search-input');
 const clearSearchBtn = document.getElementById('clear-search');
 const categoryFilters = document.getElementById('category-filters');
 const timeline = document.getElementById('notes-timeline');
+const themeToggleBtn = document.getElementById('theme-toggle-btn');
+const exportCsvBtn = document.getElementById('export-csv-btn');
 
 // Feed states
 const loadingState = document.getElementById('loading-state');
@@ -45,6 +47,7 @@ const toastMessage = document.getElementById('toast-message');
 
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
+    initTheme();
     fetchReleases();
     setupEventListeners();
 });
@@ -53,6 +56,10 @@ document.addEventListener('DOMContentLoaded', () => {
 function setupEventListeners() {
     refreshBtn.addEventListener('click', () => fetchReleases(true));
     retryBtn.addEventListener('click', () => fetchReleases(true));
+    
+    // Theme toggle & export CSV
+    themeToggleBtn.addEventListener('click', toggleTheme);
+    exportCsvBtn.addEventListener('click', exportToCSV);
     
     // Search input handlers
     searchInput.addEventListener('input', (e) => {
@@ -303,6 +310,12 @@ function renderTimeline() {
                             <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
                         </svg>
                     </button>
+                    <button class="action-btn copy-text-btn" title="Copy update text to clipboard">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                            <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+                        </svg>
+                    </button>
                     <button class="action-btn copy-btn" title="Copy link to this update">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
@@ -319,6 +332,7 @@ function renderTimeline() {
         
         // Add Event Listeners to actions
         card.querySelector('.tweet-btn').addEventListener('click', () => showTweetModal(item));
+        card.querySelector('.copy-text-btn').addEventListener('click', () => copyTextToClipboard(item.text));
         card.querySelector('.copy-btn').addEventListener('click', () => copyToClipboard(item.link));
         
         timeline.appendChild(card);
@@ -404,4 +418,79 @@ function updateTweetLength(text) {
         charCount.className = 'char-count';
         submitTweetBtn.disabled = false;
     }
+}
+
+// Copy Text content to clipboard
+function copyTextToClipboard(text) {
+    navigator.clipboard.writeText(text).then(() => {
+        showToast('Update text copied to clipboard!');
+    }).catch(err => {
+        console.error('Failed to copy text: ', err);
+        showToast('Failed to copy text.');
+    });
+}
+
+// Theme management functions
+function initTheme() {
+    const savedTheme = localStorage.getItem('theme') || 'dark';
+    if (savedTheme === 'light') {
+        document.body.classList.add('light-theme');
+        updateThemeIcons(true);
+    } else {
+        document.body.classList.remove('light-theme');
+        updateThemeIcons(false);
+    }
+}
+
+function toggleTheme() {
+    const isLight = document.body.classList.toggle('light-theme');
+    localStorage.setItem('theme', isLight ? 'light' : 'dark');
+    updateThemeIcons(isLight);
+}
+
+function updateThemeIcons(isLight) {
+    const sunIcon = themeToggleBtn.querySelector('.sun-icon');
+    const moonIcon = themeToggleBtn.querySelector('.moon-icon');
+    if (isLight) {
+        sunIcon.style.display = 'none';
+        moonIcon.style.display = 'block';
+    } else {
+        sunIcon.style.display = 'block';
+        moonIcon.style.display = 'none';
+    }
+}
+
+// Export filtered releases to CSV
+function exportToCSV() {
+    if (filteredReleases.length === 0) {
+        showToast('No releases to export.');
+        return;
+    }
+    
+    let csvContent = 'Date,Category,Link,Description\n';
+    
+    filteredReleases.forEach(item => {
+        const date = escapeCSV(item.date);
+        const category = escapeCSV(item.type);
+        const link = escapeCSV(item.link);
+        const text = escapeCSV(item.text);
+        
+        csvContent += `"${date}","${category}","${link}","${text}"\n`;
+    });
+    
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `bigquery_releases_${activeFilter}_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast('Exported to CSV successfully!');
+}
+
+function escapeCSV(str) {
+    if (!str) return '';
+    return str.replace(/"/g, '""');
 }
